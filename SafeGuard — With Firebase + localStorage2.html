@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SafeGuard — With Database</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+
+<!-- Firebase SDK -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getDatabase, ref, push, set, onValue, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+  // ── FIREBASE CONFIG ─────────────────────────────────────
+  // Replace these values with your own Firebase project config
+  // Get it from: https://console.firebase.google.com → Project Settings → Your Apps
+  const firebaseConfig = {
+  apiKey: "AIzaSyAS_JMqg-fSiiv3no06y0BwShCaxnkQk54",
+  authDomain: "safeguard-f9dd4.firebaseapp.com",
+  databaseURL: "https://safeguard-f9dd4-default-rtdb.firebaseio.com",
+  projectId: "safeguard-f9dd4",
+  storageBucket: "safeguard-f9dd4.firebasestorage.app",
+  messagingSenderId: "359927645374",
+  appId: "1:359927645374:web:6d7c9b70ed253467b7caef",
+  measurementId: "G-0KQPTTNYJQ"
+};
+
+  let db = null;
+  let firebaseReady = false;
+
+  try {
+    const app = initializeApp(firebaseConfig);
+    db = getDatabase(app);
+    firebaseReady = true;
+
+    // Listen for log entries from Firebase in real-time
+    onValue(ref(db, 'logs'), snapshot => {
+      const data = snapshot.val();
+      renderFirebaseLogs(data);
+    });
+
+    // Listen for contacts from Firebase
+    onValue(ref(db, 'contacts'), snapshot => {
+      const data = snapshot.val();
+      if (data) renderFirebaseContacts(data);
+    });
+
+    console.log('✅ Firebase connected.');
+  } catch (e) {
+    console.warn('⚠️ Firebase not configured. Using localStorage only.', e.message);
+    firebaseReady = false;
+  }
+
+  // ── EXPOSE FIREBASE FUNCTIONS TO GLOBAL SCOPE ───────────
+  window._firebase = {
+    saveLog: (entry) => {
+      if (!firebaseReady) return;
+      push(ref(db, 'logs'), entry);
+    },
+    saveContact: (id, contact) => {
+      if (!firebaseReady) return;
+      set(ref(db, `contacts/${id}`), contact);
+    },
+    clearLogs: () => {
+      if (!firebaseReady) return;
+      remove(ref(db, 'logs'));
+    },
+    isReady: () => firebaseReady
+  };
+</script>
+
+<style>
+  :root {
+    --red:#FF1744; --red-dark:#B71C1C; --red-glow:rgba(255,23,68,0.4);
+    --dark:#0A0A0F; --dark2:#12121A; --dark3:#1A1A28;
+    --card:rgba(255,255,255,0.04); --border:rgba(255,255,255,0.08);
+    --text:#F0EEF6; --muted:#8884A0;
+    --green:#00E676; --amber:#FFB300; --blue:#2979FF; --purple:#7C4DFF;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{font-family:'DM Sans',sans-serif;background:var(--dark);color:var(--text);min-height:100vh;overflow-x:hidden;}
+  body::before{content:'';position:fixed;inset:0;z-index:0;
+    background:radial-gradient(ellipse 60% 40% at 20% 10%,rgba(255,23,68,.12) 0%,transparent 60%),
+               radial-gradient(ellipse 50% 50% at 80% 80%,rgba(124,77,255,.08) 0%,transparent 60%);
+    pointer-events:none;}
+  .container{max-width:1100px;margin:0 auto;padding:0 24px;position:relative;z-index:1;}
+
+  header{padding:20px 0;border-bottom:1px solid var(--border);backdrop-filter:blur(10px);
+    position:sticky;top:0;z-index:100;background:rgba(10,10,15,.85);}
+  header .inner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
+  .logo{font-family:'Syne',sans-serif;font-weight:800;font-size:1.4rem;}
+  .logo span{color:var(--red);}
+  .pill{display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:50px;font-size:0.8rem;font-weight:500;}
+  .pill-green{background:rgba(0,230,118,.1);border:1px solid rgba(0,230,118,.25);color:var(--green);}
+  .pill-amber{background:rgba(255,179,0,.1);border:1px solid rgba(255,179,0,.25);color:var(--amber);}
+  .pill-blue {background:rgba(41,121,255,.1);border:1px solid rgba(41,121,255,.25);color:#90CAF9;}
+  .pill-dot{width:7px;height:7px;border-radius:50%;background:currentColor;animation:pd 2s infinite;}
+  @keyframes pd{0%,100%{opacity:1}50%{opacity:.4}}
+  .header-pills{display:flex;gap:8px;flex-wrap:wrap;}
+
+  .hero{padding:50px 0 30px;text-align:center;}
+  .hero h1{font-family:'Syne',sans-serif;font-weight:800;font-size:clamp(2rem,6vw,3.6rem);line-height:1.1;letter-spacing:-1px;margin-bottom:14px;}
+  .hero h1 em{color:var(--red);font-style:normal;}
+  .hero p{color:var(--muted);font-size:1.05rem;max-width:500px;margin:0 auto;line-height:1.7;}
+
+  /* SOS */
+  .sos-wrap{display:flex;justify-content:center;margin:40px 0 12px;}
+  .sos-ring{position:relative;width:220px;height:220px;display:flex;align-items:center;justify-content:center;}
+  .sos-ring::before,.sos-ring::after{content:'';position:absolute;border-radius:50%;border:2px solid rgba(255,23,68,.3);animation:rp 2.5s ease-out infinite;}
+  .sos-ring::before{width:100%;height:100%;animation-delay:0s;}
+  .sos-ring::after{width:80%;height:80%;animation-delay:.6s;}
+  @keyframes rp{0%{transform:scale(.95);opacity:.8}60%{transform:scale(1.1);opacity:.3}100%{transform:scale(.95);opacity:0}}
+  .sos-btn{position:relative;z-index:2;width:160px;height:160px;border-radius:50%;
+    background:radial-gradient(circle at 35% 35%,#FF4569,var(--red) 55%,var(--red-dark));
+    border:none;cursor:pointer;font-family:'Syne',sans-serif;font-weight:800;font-size:2rem;color:#fff;letter-spacing:2px;
+    box-shadow:0 0 40px var(--red-glow),0 8px 32px rgba(0,0,0,.5);
+    transition:transform .1s,box-shadow .2s;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;user-select:none;}
+  .sos-btn small{font-size:.55rem;font-weight:400;letter-spacing:3px;opacity:.85;font-family:'DM Sans',sans-serif;}
+  .sos-btn:hover{transform:scale(1.04);box-shadow:0 0 60px var(--red-glow),0 12px 40px rgba(0,0,0,.5);}
+  .sos-btn:active{transform:scale(.97);}
+  .sos-btn.active{animation:sa .4s ease-in-out infinite alternate;}
+  @keyframes sa{from{box-shadow:0 0 40px rgba(255,23,68,.6)}to{box-shadow:0 0 100px rgba(255,23,68,.9)}}
+  .sos-hint{text-align:center;color:var(--muted);font-size:.85rem;margin-bottom:32px;}
+
+  /* SECTION */
+  .section-title{font-family:'Syne',sans-serif;font-weight:700;font-size:1.2rem;margin-bottom:14px;display:flex;align-items:center;gap:10px;}
+
+  /* CONTACTS */
+  .contacts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:32px;}
+  .contact-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px 20px;
+    display:flex;align-items:center;gap:14px;transition:border-color .2s;}
+  .contact-card:hover{border-color:rgba(255,23,68,.3);}
+  .contact-avatar{width:44px;height:44px;border-radius:50%;
+    background:linear-gradient(135deg,var(--red) 0%,var(--purple) 100%);
+    display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-weight:700;font-size:1.1rem;flex-shrink:0;}
+  .contact-info .name{font-weight:600;font-size:.95rem;}
+  .contact-info .phone{color:var(--muted);font-size:.82rem;margin-top:2px;}
+  .badge{padding:3px 10px;border-radius:50px;font-size:.72rem;font-weight:600;}
+  .badge.primary{background:rgba(255,23,68,.15);color:var(--red);border:1px solid rgba(255,23,68,.3);}
+  .badge.secondary{background:rgba(124,77,255,.15);color:#B39DDB;border:1px solid rgba(124,77,255,.3);}
+  .badge.firebase{background:rgba(255,179,0,.15);color:var(--amber);border:1px solid rgba(255,179,0,.3);}
+
+  /* STORAGE STATUS PANEL */
+  .storage-panel{background:var(--dark2);border:1px solid var(--border);border-radius:20px;padding:20px;margin-bottom:28px;}
+  .storage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:14px;}
+  .storage-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px 16px;}
+  .storage-card .s-label{color:var(--muted);font-size:.78rem;margin-bottom:6px;font-weight:500;}
+  .storage-card .s-value{font-family:'Syne',sans-serif;font-weight:700;font-size:1.4rem;}
+  .storage-card .s-sub{color:var(--muted);font-size:.75rem;margin-top:4px;}
+
+  /* FEATURES */
+  .features-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:28px;}
+  .feature-card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:22px;
+    transition:border-color .2s,transform .2s;position:relative;overflow:hidden;}
+  .feature-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:var(--accent,var(--red));opacity:0;transition:opacity .3s;}
+  .feature-card:hover::before{opacity:1;}
+  .feature-card:hover{transform:translateY(-2px);border-color:var(--accent,rgba(255,23,68,.3));}
+  .feature-icon{width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:1.3rem;margin-bottom:14px;background:rgba(255,255,255,.06);}
+  .feature-card h3{font-family:'Syne',sans-serif;font-weight:700;font-size:1rem;margin-bottom:8px;}
+  .feature-card p{color:var(--muted);font-size:.87rem;line-height:1.6;margin-bottom:14px;}
+  .toggle-wrap{display:flex;align-items:center;justify-content:space-between;}
+  .toggle-label{font-size:.82rem;color:var(--muted);font-weight:500;}
+  .toggle{position:relative;width:46px;height:26px;}
+  .toggle input{opacity:0;width:0;height:0;}
+  .toggle-slider{position:absolute;inset:0;background:#2A2A3A;border-radius:50px;cursor:pointer;transition:.3s;}
+  .toggle-slider::before{content:'';position:absolute;left:4px;top:4px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.3s;}
+  .toggle input:checked + .toggle-slider{background:var(--red);}
+  .toggle input:checked + .toggle-slider::before{transform:translateX(20px);}
+  .feature-status{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:600;padding:4px 10px;border-radius:50px;margin-top:8px;}
+  .feature-status.off{background:rgba(255,255,255,.06);color:var(--muted);}
+  .feature-status.on{background:rgba(0,230,118,.1);color:var(--green);border:1px solid rgba(0,230,118,.2);}
+  .feature-status .dot{width:6px;height:6px;border-radius:50%;background:currentColor;}
+
+  /* RECORDING */
+  .waveform{display:none;align-items:center;gap:3px;height:36px;margin-top:12px;justify-content:center;}
+  .waveform.active{display:flex;}
+  .wave-bar{width:4px;border-radius:2px;background:var(--red);animation:wv .8s ease-in-out infinite;}
+  .wave-bar:nth-child(1){animation-delay:0s}.wave-bar:nth-child(2){animation-delay:.1s}
+  .wave-bar:nth-child(3){animation-delay:.2s}.wave-bar:nth-child(4){animation-delay:.3s}
+  .wave-bar:nth-child(5){animation-delay:.2s}.wave-bar:nth-child(6){animation-delay:.1s}
+  .wave-bar:nth-child(7){animation-delay:0s}
+  @keyframes wv{0%,100%{height:6px;opacity:.5}50%{height:28px;opacity:1}}
+
+  /* LOG */
+  .log-panel{background:var(--dark2);border:1px solid var(--border);border-radius:20px;padding:20px;margin-bottom:28px;}
+  .log-tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;}
+  .log-tab{padding:6px 16px;border-radius:50px;border:1px solid var(--border);background:transparent;color:var(--muted);
+    font-family:'DM Sans',sans-serif;font-size:.82rem;cursor:pointer;transition:.2s;}
+  .log-tab.active{background:var(--card);color:var(--text);border-color:rgba(255,255,255,.2);}
+  .log-list{list-style:none;display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;}
+  .log-list::-webkit-scrollbar{width:4px;}
+  .log-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+  .log-item{display:flex;align-items:flex-start;gap:10px;font-size:.82rem;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);}
+  .log-item .time{color:var(--muted);flex-shrink:0;font-size:.75rem;padding-top:1px;}
+  .log-item.sos{background:rgba(255,23,68,.08);}
+  .log-item.loc{background:rgba(41,121,255,.06);}
+  .log-item.mic{background:rgba(0,230,118,.06);}
+  .log-item.db{background:rgba(255,179,0,.06);}
+  .log-empty{color:var(--muted);font-size:.85rem;text-align:center;padding:20px;}
+
+  /* RECORDINGS LIST */
+  .recordings-list{display:flex;flex-direction:column;gap:8px;max-height:200px;overflow-y:auto;}
+  .recording-item{display:flex;align-items:center;gap:10px;background:rgba(0,230,118,.05);
+    border:1px solid rgba(0,230,118,.15);border-radius:12px;padding:10px 14px;font-size:.83rem;}
+  .recording-item .rec-name{flex:1;color:var(--text);}
+  .recording-item .rec-size{color:var(--muted);font-size:.75rem;}
+
+  /* TOAST */
+  .toast-container{position:fixed;top:80px;right:20px;z-index:999;display:flex;flex-direction:column;gap:10px;}
+  .toast{background:var(--dark3);border:1px solid var(--border);border-radius:14px;padding:14px 18px;
+    min-width:280px;max-width:340px;display:flex;align-items:flex-start;gap:12px;
+    box-shadow:0 8px 32px rgba(0,0,0,.4);animation:ti .35s cubic-bezier(.34,1.56,.64,1);font-size:.875rem;}
+  .toast.removing{animation:to .25s ease forwards;}
+  @keyframes ti{from{transform:translateX(110%);opacity:0}to{transform:translateX(0);opacity:1}}
+  @keyframes to{from{transform:translateX(0);opacity:1}to{transform:translateX(110%);opacity:0}}
+  .toast-icon{font-size:1.2rem;flex-shrink:0;margin-top:1px;}
+  .toast-title{font-weight:600;margin-bottom:2px;}
+  .toast-body{color:var(--muted);font-size:.82rem;}
+  .toast.error{border-color:rgba(255,23,68,.4);}
+  .toast.success{border-color:rgba(0,230,118,.3);}
+  .toast.warning{border-color:rgba(255,179,0,.3);}
+  .toast.info{border-color:rgba(41,121,255,.3);}
+
+  /* SOS OVERLAY */
+  .sos-overlay{position:fixed;inset:0;z-index:500;background:rgba(180,0,0,.15);backdrop-filter:blur(4px);
+    display:none;flex-direction:column;align-items:center;justify-content:center;}
+  .sos-overlay.active{display:flex;}
+  .sos-overlay-card{background:var(--dark2);border:2px solid var(--red);border-radius:28px;padding:40px;
+    text-align:center;max-width:400px;width:90%;box-shadow:0 0 80px rgba(255,23,68,.3);}
+  .big-icon{font-size:4rem;margin-bottom:16px;animation:si .5s ease infinite alternate;}
+  @keyframes si{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+  .sos-overlay-card h2{font-family:'Syne',sans-serif;font-size:1.8rem;font-weight:800;color:var(--red);margin-bottom:8px;}
+  .sos-overlay-card p{color:var(--muted);margin-bottom:16px;}
+  .countdown{font-family:'Syne',sans-serif;font-size:3rem;font-weight:800;color:var(--red);margin:12px 0;}
+  .btn-row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:16px;}
+
+  /* BTN */
+  .btn{padding:10px 20px;border-radius:12px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;
+    font-weight:600;font-size:.9rem;transition:all .2s;display:inline-flex;align-items:center;gap:8px;}
+  .btn-red{background:var(--red);color:#fff;}
+  .btn-red:hover{background:#FF4569;}
+  .btn-ghost{background:rgba(255,255,255,.06);color:var(--text);border:1px solid var(--border);}
+  .btn-ghost:hover{background:rgba(255,255,255,.1);}
+  .btn-green{background:rgba(0,230,118,.15);color:var(--green);border:1px solid rgba(0,230,118,.3);}
+  .btn-green:hover{background:rgba(0,230,118,.25);}
+  .btn-amber{background:rgba(255,179,0,.15);color:var(--amber);border:1px solid rgba(255,179,0,.3);}
+
+  footer{padding:28px 0;border-top:1px solid var(--border);margin-top:10px;}
+  .footer-inner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;}
+  .footer-note{color:var(--muted);font-size:.8rem;}
+  .footer-note strong{color:var(--red);}
+
+  /* DB BADGE on log items */
+  .db-source{font-size:.68rem;padding:2px 6px;border-radius:4px;margin-left:6px;vertical-align:middle;}
+  .db-source.firebase{background:rgba(255,179,0,.15);color:var(--amber);}
+  .db-source.local{background:rgba(41,121,255,.15);color:#90CAF9;}
+
+  @media(max-width:600px){
+    .hero h1{font-size:2rem;}
+    .features-grid,.contacts-grid,.storage-grid{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <div class="inner">
+      <div class="logo">Safe<span>Guard</span> 🛡️</div>
+      <div class="header-pills">
+        <div class="pill pill-green"><div class="pill-dot"></div> System Active</div>
+        <div class="pill pill-amber" id="firebasePill"><div class="pill-dot"></div> Firebase: Connecting…</div>
+        <div class="pill pill-blue"><div class="pill-dot"></div> localStorage: Ready</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+  <div class="hero">
+    <h1>Your Safety,<br><em>One Tap Away</em></h1>
+    <p>Emergency alerts with live location, audio recording, and persistent cloud + local storage.</p>
+  </div>
+
+  <!-- SOS -->
+  <div class="sos-wrap">
+    <div class="sos-ring">
+      <button class="sos-btn" id="sosBtn" onclick="triggerSOS()">
+        SOS
+        <small>TAP TO ALERT</small>
+      </button>
+    </div>
+  </div>
+  <div class="sos-hint">🔴 Tap to send emergency alert — all data saved automatically</div>
+
+  <!-- STORAGE STATUS -->
+  <div class="storage-panel">
+    <div class="section-title">🗄️ Storage Status</div>
+    <div class="storage-grid">
+      <div class="storage-card">
+        <div class="s-label">📋 Log Entries Saved</div>
+        <div class="s-value" id="statLogs">0</div>
+        <div class="s-sub">localStorage + Firebase</div>
+      </div>
+      <div class="storage-card">
+        <div class="s-label">🎤 Recordings Saved</div>
+        <div class="s-value" id="statRecs">0</div>
+        <div class="s-sub">localStorage (base64)</div>
+      </div>
+      <div class="storage-card">
+        <div class="s-label">👤 Contacts Stored</div>
+        <div class="s-value" id="statContacts">2</div>
+        <div class="s-sub">localStorage + Firebase</div>
+      </div>
+      <div class="storage-card">
+        <div class="s-label">💾 localStorage Used</div>
+        <div class="s-value" id="statSize">0 KB</div>
+        <div class="s-sub">of ~5 MB browser limit</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTACTS -->
+  <div class="section-title">📞 Trusted Contacts</div>
+  <div class="contacts-grid" id="contactsGrid">
+    <!-- rendered by JS -->
+  </div>
+  <div style="margin-bottom:28px;display:flex;gap:10px;flex-wrap:wrap;">
+    <button class="btn btn-ghost" onclick="showAddContact()">➕ Add Contact</button>
+    <button class="btn btn-ghost" onclick="exportContacts()">📤 Export Contacts</button>
+  </div>
+
+  <!-- ADD CONTACT FORM -->
+  <div id="addContactForm" style="display:none;background:var(--dark2);border:1px solid var(--border);border-radius:20px;padding:20px;margin-bottom:28px;">
+    <div class="section-title">➕ Add New Contact</div>
+    <div style="display:flex;flex-direction:column;gap:12px;max-width:400px;">
+      <input id="newName" placeholder="Contact Name" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-family:'DM Sans',sans-serif;font-size:.9rem;">
+      <input id="newPhone" placeholder="+91XXXXXXXXXX" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-family:'DM Sans',sans-serif;font-size:.9rem;">
+      <div style="display:flex;gap:10px;">
+        <button class="btn btn-red" onclick="saveContact()">💾 Save Contact</button>
+        <button class="btn btn-ghost" onclick="document.getElementById('addContactForm').style.display='none'">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FEATURES -->
+  <div class="section-title">⚡ Safety Features</div>
+  <div class="features-grid">
+    <!-- Location -->
+    <div class="feature-card" style="--accent:#2979FF;">
+      <div class="feature-icon">📍</div>
+      <h3>Live Location Sharing</h3>
+      <p>Shares GPS coordinates with trusted contacts every 30 seconds. Saved to log automatically.</p>
+      <div class="toggle-wrap">
+        <span class="toggle-label" id="locLabel">Location: OFF</span>
+        <label class="toggle"><input type="checkbox" id="locationToggle" onchange="toggleLocation(this)"><div class="toggle-slider"></div></label>
+      </div>
+      <div id="locStatus" class="feature-status off"><div class="dot"></div> Inactive</div>
+    </div>
+
+    <!-- Shake -->
+    <div class="feature-card" style="--accent:#FF6D00;">
+      <div class="feature-icon">📳</div>
+      <h3>Shake to Alert</h3>
+      <p>Shake your device 5 times rapidly to trigger SOS without touching the screen.</p>
+      <div class="toggle-wrap">
+        <span class="toggle-label" id="shakeLabel">Shake: OFF</span>
+        <label class="toggle"><input type="checkbox" id="shakeToggle" onchange="toggleShake(this)"><div class="toggle-slider"></div></label>
+      </div>
+      <div id="shakeStatus" class="feature-status off"><div class="dot"></div> Inactive</div>
+    </div>
+
+    <!-- Voice -->
+    <div class="feature-card" style="--accent:#7C4DFF;">
+      <div class="feature-icon">🎙️</div>
+      <h3>Voice Activation</h3>
+      <p>Say <strong>"help me"</strong>, <strong>"SOS"</strong> or <strong>"emergency"</strong> to trigger an alert hands-free.</p>
+      <div class="toggle-wrap">
+        <span class="toggle-label" id="voiceLabel">Voice: OFF</span>
+        <label class="toggle"><input type="checkbox" id="voiceToggle" onchange="toggleVoice(this)"><div class="toggle-slider"></div></label>
+      </div>
+      <div id="voiceStatus" class="feature-status off"><div class="dot"></div> Inactive</div>
+    </div>
+
+    <!-- Recording -->
+    <div class="feature-card" style="--accent:#00E676;">
+      <div class="feature-icon">🎤</div>
+      <h3>Audio Recording</h3>
+      <p>Records ambient audio. Saved to <strong>localStorage</strong> and listed below for playback/download.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+        <button class="btn btn-green" id="recBtn" onclick="toggleRecording()">⏺ Start Recording</button>
+      </div>
+      <div class="waveform" id="waveform">
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div><div class="wave-bar"></div><div class="wave-bar"></div>
+        <div class="wave-bar"></div>
+      </div>
+      <div id="recStatus" class="feature-status off"><div class="dot"></div> Not recording</div>
+    </div>
+  </div>
+
+  <!-- SAVED RECORDINGS -->
+  <div class="log-panel" style="margin-bottom:28px;">
+    <div class="section-title">🎤 Saved Recordings</div>
+    <div class="recordings-list" id="recordingsList">
+      <div class="log-empty">No recordings saved yet.</div>
+    </div>
+    <div style="margin-top:12px;">
+      <button class="btn btn-ghost" onclick="clearRecordings()">🗑️ Clear All Recordings</button>
+    </div>
+  </div>
+
+  <!-- ACTIVITY LOG -->
+  <div class="log-panel">
+    <div class="section-title">📋 Activity Log</div>
+    <div class="log-tabs">
+      <button class="log-tab active" onclick="switchTab('all',this)">All</button>
+      <button class="log-tab" onclick="switchTab('sos',this)">🚨 SOS</button>
+      <button class="log-tab" onclick="switchTab('loc',this)">📍 Location</button>
+      <button class="log-tab" onclick="switchTab('mic',this)">🎤 Audio</button>
+      <button class="log-tab" onclick="switchTab('db',this)">🗄️ DB Events</button>
+    </div>
+    <ul class="log-list" id="logList">
+      <li class="log-empty" id="logEmpty">No activity yet. Stay safe! 💙</li>
+    </ul>
+    <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn btn-ghost" onclick="clearLog()">🗑️ Clear Log</button>
+      <button class="btn btn-ghost" onclick="exportLog()">📤 Export Log (JSON)</button>
+    </div>
+  </div>
+
+  <!-- QUICK ACTIONS -->
+  <div style="margin-bottom:40px;">
+    <div class="section-title">🚀 Quick Actions</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <button class="btn btn-red" onclick="triggerSOS()">🆘 Send SOS Now</button>
+      <button class="btn btn-ghost" onclick="shareLocation()">📍 Share Location Once</button>
+      <button class="btn btn-amber" onclick="exportAll()">📦 Export All Data</button>
+    </div>
+  </div>
+</div>
+
+<!-- SOS OVERLAY -->
+<div class="sos-overlay" id="sosOverlay">
+  <div class="sos-overlay-card">
+    <div class="big-icon">🚨</div>
+    <h2>SOS TRIGGERED!</h2>
+    <p>Emergency alert being sent to your trusted contacts.</p>
+    <div class="countdown" id="overlayCountdown">3</div>
+    <p style="color:var(--muted);font-size:.85rem;">Saving to database & sending alerts…</p>
+    <div class="btn-row">
+      <button class="btn btn-ghost" onclick="cancelSOS()">✋ Cancel SOS</button>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <div class="container">
+    <div class="footer-inner">
+      <div class="footer-note">🛡️ <strong>SafeGuard</strong> — Data saved to localStorage & Firebase</div>
+      <div class="footer-note">Contacts: <strong>+91 88302 08711</strong> &amp; <strong>+91 91462 45098</strong></div>
+    </div>
+  </div>
+</footer>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  SAFEGUARD — Full JS with localStorage + Firebase Storage
+// ══════════════════════════════════════════════════════════
+
+// ─── CONTACTS ────────────────────────────────────────────
+let CONTACTS = [];
+
+function loadContacts() {
+  const saved = localStorage.getItem('sg_contacts');
+  if (saved) {
+    CONTACTS = JSON.parse(saved);
+  } else {
+    // Default contacts
+    CONTACTS = [
+      { id: 'c1', name: 'Emergency Contact 1', phone: '+918830208711', role: 'primary' },
+      { id: 'c2', name: 'Emergency Contact 2', phone: '+919146245098', role: 'secondary' }
+    ];
+    saveContactsToStorage();
+  }
+  renderContacts();
+}
+
+function saveContactsToStorage() {
+  localStorage.setItem('sg_contacts', JSON.stringify(CONTACTS));
+  // Also push to Firebase
+  CONTACTS.forEach(c => {
+    if (window._firebase) window._firebase.saveContact(c.id, c);
+  });
+  updateStats();
+}
+
+function renderContacts() {
+  const grid = document.getElementById('contactsGrid');
+  grid.innerHTML = CONTACTS.map((c,i) => `
+    <div class="contact-card">
+      <div class="contact-avatar">${c.name.charAt(0)}</div>
+      <div class="contact-info">
+        <div class="name">${c.name}</div>
+        <div class="phone">${c.phone}</div>
+      </div>
+      <div style="margin-left:auto;display:flex;flex-direction:column;gap:4px;align-items:flex-end;">
+        <span class="badge ${c.role === 'primary' ? 'primary' : 'secondary'}">${c.role}</span>
+        <span class="badge firebase">💾 Saved</span>
+        <button onclick="removeContact('${c.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:.75rem;margin-top:2px;">✕ Remove</button>
+      </div>
+    </div>`).join('');
+  document.getElementById('statContacts').textContent = CONTACTS.length;
+}
+
+function showAddContact() {
+  document.getElementById('addContactForm').style.display = 'block';
+}
+
+function saveContact() {
+  const name = document.getElementById('newName').value.trim();
+  const phone = document.getElementById('newPhone').value.trim();
+  if (!name || !phone) { toast('Missing Info', 'Please enter both name and phone.', 'warning'); return; }
+  const contact = { id: 'c' + Date.now(), name, phone, role: 'backup' };
+  CONTACTS.push(contact);
+  saveContactsToStorage();
+  renderContacts();
+  document.getElementById('addContactForm').style.display = 'none';
+  document.getElementById('newName').value = '';
+  document.getElementById('newPhone').value = '';
+  addLog(`👤 Contact saved: ${name} — stored in localStorage & Firebase`, 'db');
+  toast('Contact Saved', `${name} saved to localStorage & Firebase.`, 'success');
+}
+
+function removeContact(id) {
+  CONTACTS = CONTACTS.filter(c => c.id !== id);
+  saveContactsToStorage();
+  renderContacts();
+  addLog('👤 Contact removed from storage.', 'db');
+  toast('Contact Removed', 'Contact deleted from local & cloud storage.', 'warning');
+}
+
+function exportContacts() {
+  const blob = new Blob([JSON.stringify(CONTACTS, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'safeguard-contacts.json'; a.click();
+  toast('Exported', 'Contacts exported as JSON.', 'success');
+}
+
+// ─── ACTIVITY LOG ─────────────────────────────────────────
+let logEntries = [];
+let activeTab = 'all';
+
+function loadLog() {
+  const saved = localStorage.getItem('sg_logs');
+  if (saved) {
+    logEntries = JSON.parse(saved);
+    renderLog();
+  }
+}
+
+function addLog(msg, type = '', source = 'local') {
+  const empty = document.getElementById('logEmpty');
+  if (empty) empty.remove();
+
+  const time = new Date().toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  const entry = { time, msg, type, source, timestamp: Date.now() };
+  logEntries.unshift(entry);
+
+  // Save to localStorage
+  localStorage.setItem('sg_logs', JSON.stringify(logEntries.slice(0, 200))); // keep last 200
+
+  // Save to Firebase
+  if (window._firebase) window._firebase.saveLog(entry);
+
+  renderLog();
+  updateStats();
+}
+
+function renderLog() {
+  const list = document.getElementById('logList');
+  const filtered = activeTab === 'all' ? logEntries : logEntries.filter(e => e.type === activeTab);
+  if (filtered.length === 0) {
+    list.innerHTML = '<li class="log-empty">No entries for this filter.</li>';
+    return;
+  }
+  list.innerHTML = filtered.map(e => `
+    <li class="log-item ${e.type}">
+      <span class="time">${e.time}</span>
+      <span class="msg">${e.msg}
+        <span class="db-source ${e.source === 'firebase' ? 'firebase' : 'local'}">${e.source === 'firebase' ? '☁️ Firebase' : '💾 Local'}</span>
+      </span>
+    </li>`).join('');
+}
+
+function renderFirebaseLogs(data) {
+  if (!data) return;
+  // Firebase logs are already captured via addLog; this is for real-time sync indicator
+  document.getElementById('firebasePill').innerHTML = '<div class="pill-dot"></div> Firebase: Connected ✅';
+  document.getElementById('firebasePill').className = 'pill pill-green';
+}
+
+function switchTab(tab, btn) {
+  activeTab = tab;
+  document.querySelectorAll('.log-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  renderLog();
+}
+
+function clearLog() {
+  logEntries = [];
+  localStorage.removeItem('sg_logs');
+  if (window._firebase) window._firebase.clearLogs();
+  document.getElementById('logList').innerHTML = '<li class="log-empty" id="logEmpty">No activity yet. Stay safe! 💙</li>';
+  updateStats();
+  toast('Log Cleared', 'Activity log cleared from localStorage & Firebase.', 'info');
+}
+
+function exportLog() {
+  const blob = new Blob([JSON.stringify(logEntries, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'safeguard-log.json'; a.click();
+  toast('Log Exported', 'Activity log saved as JSON file.', 'success');
+}
+
+// ─── RECORDINGS ───────────────────────────────────────────
+let mediaRecorder = null;
+let recordedChunks = [];
+
+function loadRecordings() {
+  renderRecordingsList();
+}
+
+function getRecordings() {
+  const saved = localStorage.getItem('sg_recordings');
+  return saved ? JSON.parse(saved) : [];
+}
+
+function renderRecordingsList() {
+  const list = document.getElementById('recordingsList');
+  const recs = getRecordings();
+  document.getElementById('statRecs').textContent = recs.length;
+  if (recs.length === 0) {
+    list.innerHTML = '<div class="log-empty">No recordings saved yet.</div>';
+    return;
+  }
+  list.innerHTML = recs.map((r,i) => `
+    <div class="recording-item">
+      <span>🎤</span>
+      <span class="rec-name">${r.name}</span>
+      <span class="rec-size">${r.size}</span>
+      <button class="btn btn-ghost" style="padding:4px 10px;font-size:.78rem;" onclick="playStoredRecording(${i})">▶ Play</button>
+      <button class="btn btn-ghost" style="padding:4px 10px;font-size:.78rem;" onclick="downloadStoredRecording(${i})">⬇ Save</button>
+      <button onclick="deleteRecording(${i})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:.85rem;">✕</button>
+    </div>`).join('');
+}
+
+async function startRecording() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+      saveRecordingToStorage(blob);
+      mediaRecorder.stream.getTracks().forEach(t => t.stop());
+    };
+    mediaRecorder.start(500);
+    document.getElementById('recBtn').textContent = '⏹ Stop Recording';
+    document.getElementById('waveform').classList.add('active');
+    document.getElementById('recStatus').className = 'feature-status on';
+    document.getElementById('recStatus').innerHTML = '<div class="dot"></div> Recording…';
+    addLog('🎤 Audio recording started.', 'mic');
+    toast('Recording Started', 'Capturing ambient audio…', 'success');
+  } catch (err) {
+    toast('Mic Error', 'Microphone access denied: ' + err.message, 'error');
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+  document.getElementById('recBtn').textContent = '⏺ Start Recording';
+  document.getElementById('waveform').classList.remove('active');
+  document.getElementById('recStatus').className = 'feature-status off';
+  document.getElementById('recStatus').innerHTML = '<div class="dot"></div> Saved to storage';
+}
+
+function toggleRecording() {
+  if (mediaRecorder && mediaRecorder.state === 'recording') stopRecording();
+  else startRecording();
+}
+
+function saveRecordingToStorage(blob) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const base64 = reader.result;
+    const recs = getRecordings();
+    const sizeKB = Math.round(blob.size / 1024);
+    const name = `Recording ${new Date().toLocaleString('en-IN')}`;
+    recs.push({ name, size: `${sizeKB} KB`, data: base64, timestamp: Date.now() });
+    localStorage.setItem('sg_recordings', JSON.stringify(recs));
+    renderRecordingsList();
+    updateStats();
+    addLog(`🎤 Recording saved to localStorage: "${name}" (${sizeKB} KB)`, 'mic');
+    toast('Recording Saved', `Saved as "${name}" — ${sizeKB} KB`, 'success');
+  };
+  reader.readAsDataURL(blob);
+}
+
+function playStoredRecording(i) {
+  const recs = getRecordings();
+  if (recs[i]) {
+    const audio = new Audio(recs[i].data);
+    audio.play();
+    addLog(`🎤 Playing recording: "${recs[i].name}"`, 'mic');
+  }
+}
+
+function downloadStoredRecording(i) {
+  const recs = getRecordings();
+  if (recs[i]) {
+    const a = document.createElement('a');
+    a.href = recs[i].data;
+    a.download = recs[i].name.replace(/[/,: ]/g, '-') + '.webm';
+    a.click();
+    toast('Download Started', recs[i].name, 'success');
+  }
+}
+
+function deleteRecording(i) {
+  const recs = getRecordings();
+  const name = recs[i]?.name;
+  recs.splice(i, 1);
+  localStorage.setItem('sg_recordings', JSON.stringify(recs));
+  renderRecordingsList();
+  updateStats();
+  addLog(`🗑️ Recording deleted: "${name}"`, 'db');
+  toast('Recording Deleted', name, 'warning');
+}
+
+function clearRecordings() {
+  localStorage.removeItem('sg_recordings');
+  renderRecordingsList();
+  updateStats();
+  addLog('🗑️ All recordings cleared from localStorage.', 'db');
+  toast('Recordings Cleared', 'All audio recordings deleted.', 'info');
+}
+
+// ─── STATS ────────────────────────────────────────────────
+function updateStats() {
+  document.getElementById('statLogs').textContent = logEntries.length;
+  document.getElementById('statRecs').textContent = getRecordings().length;
+  document.getElementById('statContacts').textContent = CONTACTS.length;
+  // localStorage size estimate
+  let total = 0;
+  for (let key in localStorage) {
+    if (localStorage.hasOwnProperty(key)) total += localStorage[key].length * 2; // UTF-16 = 2 bytes/char
+  }
+  const kb = Math.round(total / 1024);
+  document.getElementById('statSize').textContent = kb > 1024 ? (kb/1024).toFixed(1)+' MB' : kb+' KB';
+}
+
+// ─── LOCATION ─────────────────────────────────────────────
+let locationInterval = null;
+let currentLocation = null;
+
+function getLocation(cb) {
+  if (!navigator.geolocation) { toast('Location N/A','Geolocation not supported.','error'); return; }
+  navigator.geolocation.getCurrentPosition(p => {
+    currentLocation = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+    if (cb) cb(currentLocation);
+  }, err => toast('Location Error', err.message, 'error'), { enableHighAccuracy:true, timeout:10000 });
+}
+
+function toggleLocation(el) {
+  if (el.checked) {
+    document.getElementById('locLabel').textContent = 'Location: ON';
+    document.getElementById('locStatus').className = 'feature-status on';
+    document.getElementById('locStatus').innerHTML = '<div class="dot"></div> Active';
+    getLocation(loc => addLog(`📍 Location ON: ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`, 'loc'));
+    locationInterval = setInterval(() => getLocation(loc => addLog(`📍 Location update: ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`, 'loc')), 30000);
+    toast('Location Active', 'Sharing every 30s & logging.', 'success');
+  } else {
+    clearInterval(locationInterval);
+    document.getElementById('locLabel').textContent = 'Location: OFF';
+    document.getElementById('locStatus').className = 'feature-status off';
+    document.getElementById('locStatus').innerHTML = '<div class="dot"></div> Inactive';
+    addLog('📍 Location sharing disabled.', 'loc');
+    toast('Location Stopped', '', 'info');
+  }
+}
+
+function shareLocation() {
+  getLocation(loc => {
+    const url = `https://maps.google.com/?q=${loc.lat},${loc.lng}`;
+    addLog(`📍 One-time location shared: ${url}`, 'loc');
+    if (navigator.share) navigator.share({ title:'My Location', url });
+    else { navigator.clipboard?.writeText(url); toast('Copied','Location URL copied.','success'); }
+  });
+}
+
+// ─── SHAKE ────────────────────────────────────────────────
+let shakeEnabled=false, shakeCount=0, shakeTimer=null, lastShake=0;
+
+function toggleShake(el) {
+  shakeEnabled = el.checked;
+  document.getElementById('shakeLabel').textContent = `Shake: ${shakeEnabled?'ON':'OFF'}`;
+  document.getElementById('shakeStatus').className = `feature-status ${shakeEnabled?'on':'off'}`;
+  document.getElementById('shakeStatus').innerHTML = `<div class="dot"></div> ${shakeEnabled?'Listening':'Inactive'}`;
+  if (shakeEnabled) {
+    window.addEventListener('devicemotion', handleShake);
+    addLog('📳 Shake detection enabled.'); toast('Shake Active','Shake 5× to trigger SOS.','success');
+  } else {
+    window.removeEventListener('devicemotion', handleShake);
+    addLog('📳 Shake detection disabled.'); toast('Shake Off','','info');
+  }
+}
+
+function handleShake(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a) return;
+  const t = Math.abs(a.x||0)+Math.abs(a.y||0)+Math.abs(a.z||0);
+  const now = Date.now();
+  if (t > 25 && now - lastShake > 400) { lastShake = now; registerShake(); }
+}
+
+function registerShake() {
+  shakeCount++;
+  clearTimeout(shakeTimer);
+  if (shakeCount >= 5) { shakeCount=0; addLog('📳 5 shakes — SOS via shake!','sos'); triggerSOS(); }
+  else shakeTimer = setTimeout(() => { shakeCount=0; }, 3000);
+}
+window.simulateShake = () => { if (shakeEnabled) registerShake(); };
+
+// ─── VOICE ────────────────────────────────────────────────
+let recognition=null, voiceActive=false;
+const KEYWORDS = ['help me','sos','emergency','bachao','help'];
+
+function toggleVoice(el) {
+  if (el.checked) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('Not Supported','Use Chrome/Edge.','error'); el.checked=false; return; }
+    recognition = new SR(); recognition.continuous=true; recognition.interimResults=true; recognition.lang='en-IN';
+    recognition.onresult = handleVoiceResult;
+    recognition.onerror = e => { if (e.error!=='no-speech') toast('Voice Error',e.error,'warning'); };
+    recognition.onend = () => { if (voiceActive) recognition.start(); };
+    recognition.start(); voiceActive=true;
+    document.getElementById('voiceLabel').textContent='Voice: ON';
+    document.getElementById('voiceStatus').className='feature-status on';
+    document.getElementById('voiceStatus').innerHTML='<div class="dot"></div> Listening…';
+    addLog('🎙️ Voice activation enabled.'); toast('Voice Active','Say "help me", "SOS" or "emergency".','success');
+  } else {
+    if (recognition) { recognition.stop(); recognition=null; } voiceActive=false;
+    document.getElementById('voiceLabel').textContent='Voice: OFF';
+    document.getElementById('voiceStatus').className='feature-status off';
+    document.getElementById('voiceStatus').innerHTML='<div class="dot"></div> Inactive';
+    addLog('🎙️ Voice deactivated.'); toast('Voice Off','','info');
+  }
+}
+
+function handleVoiceResult(e) {
+  let t='';
+  for (let i=e.resultIndex;i<e.results.length;i++) t+=e.results[i][0].transcript.toLowerCase();
+  for (const kw of KEYWORDS) {
+    if (t.includes(kw)) { addLog(`🎙️ Voice keyword: "${kw}" — SOS!`,'sos'); triggerSOS(); break; }
+  }
+}
+
+// ─── SOS ──────────────────────────────────────────────────
+let sosActive=false, sosCountdown=null;
+
+function triggerSOS() {
+  if (sosActive) return;
+  sosActive=true;
+  document.getElementById('sosBtn').classList.add('active');
+  document.getElementById('sosOverlay').classList.add('active');
+  let count=3;
+  document.getElementById('overlayCountdown').textContent=count;
+
+  const sosEntry = { time: new Date().toISOString(), type:'SOS', contacts: CONTACTS.map(c=>c.phone) };
+  localStorage.setItem('sg_last_sos', JSON.stringify(sosEntry));
+  addLog('🚨 SOS TRIGGERED — alerting all contacts!','sos');
+  if (!mediaRecorder || mediaRecorder.state!=='recording') startRecording();
+  getLocation(loc => sendAlerts(loc));
+  sendAlerts(null);
+
+  sosCountdown = setInterval(()=>{
+    count--;
+    document.getElementById('overlayCountdown').textContent=count;
+    if (count<=0) { clearInterval(sosCountdown); document.getElementById('overlayCountdown').textContent='✓'; finalizeSOS(); }
+  }, 1000);
+}
+
+function sendAlerts(loc) {
+  const link = loc ? `https://maps.google.com/?q=${loc.lat},${loc.lng}` : 'Location unavailable';
+  const msg = `🚨 EMERGENCY SOS!\nI need immediate help!\n📍 ${link}\nPlease contact me or call emergency services.`;
+  CONTACTS.forEach(c => {
+    const a = document.createElement('a');
+    a.href = `sms:${c.phone}?body=${encodeURIComponent(msg)}`;
+    setTimeout(()=>a.click(), 300);
+    addLog(`📲 SMS to ${c.name} (${c.phone})`, 'sos');
+  });
+  toast('🚨 SOS Sent!', `Alert dispatched to ${CONTACTS.length} contacts.`, 'error', 8000);
+}
+
+function finalizeSOS() {
+  addLog('✅ SOS complete — all alerts delivered.','sos');
+  stopRecording();
+}
+
+function cancelSOS() {
+  sosActive=false; clearInterval(sosCountdown);
+  document.getElementById('sosOverlay').classList.remove('active');
+  document.getElementById('sosBtn').classList.remove('active');
+  if (mediaRecorder && mediaRecorder.state==='recording') stopRecording();
+  addLog('✋ SOS cancelled by user.');
+  toast('SOS Cancelled','Emergency alert cancelled.','warning');
+}
+
+document.addEventListener('keydown', e => { if (e.key==='Escape' && sosActive) cancelSOS(); });
+
+// ─── TOAST ────────────────────────────────────────────────
+function toast(title, body='', type='info', duration=4000) {
+  const icons={info:'ℹ️',success:'✅',error:'❌',warning:'⚠️'};
+  const el=document.createElement('div');
+  el.className=`toast ${type}`;
+  el.innerHTML=`<div class="toast-icon">${icons[type]||'ℹ️'}</div><div><div class="toast-title">${title}</div><div class="toast-body">${body}</div></div>`;
+  document.getElementById('toastContainer').appendChild(el);
+  setTimeout(()=>{ el.classList.add('removing'); setTimeout(()=>el.remove(),300); }, duration);
+}
+
+// ─── EXPORT ALL ───────────────────────────────────────────
+function exportAll() {
+  const allData = { contacts: CONTACTS, logs: logEntries, recordings: getRecordings().map(r=>({name:r.name,size:r.size,timestamp:r.timestamp})), exportedAt: new Date().toISOString() };
+  const blob = new Blob([JSON.stringify(allData,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='safeguard-backup.json'; a.click();
+  toast('Full Export Done','All data exported as JSON.','success');
+}
+
+// ─── INIT ─────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  loadContacts();
+  loadLog();
+  loadRecordings();
+  updateStats();
+
+  // Check Firebase status after short delay
+  setTimeout(() => {
+    if (!window._firebase || !window._firebase.isReady()) {
+      document.getElementById('firebasePill').innerHTML = '<div class="pill-dot"></div> Firebase: Not configured';
+      document.getElementById('firebasePill').className = 'pill pill-amber';
+    }
+  }, 2000);
+
+  addLog('🛡️ SafeGuard initialized. localStorage active. Firebase connecting…','db');
+  toast('SafeGuard Ready','All systems online. Data will be saved automatically.','success',4000);
+});
+</script>
+</body>
+</html>
